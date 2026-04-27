@@ -37,48 +37,131 @@ $( document ).ready(function() {
         });
     });
 
+    function showDownloadError() {
+        var errorHtml = '<div class="download-error" style="background-color: #f8d7da; color: #721c24; padding: 15px; border-radius: 4px; margin: 10px 0; display: none;">' +
+            '<p style="margin: 0;"><strong>获取下载链接失败。</strong>请稍后重试或访问 <a href="https://github.com/MehediH/Tweeten/releases" target="_blank" style="color: #721c24; text-decoration: underline;">GitHub Releases 页面</a> 手动下载。</p>' +
+            '</div>';
+        $("#download .meta").prepend(errorHtml);
+        $(".download-error").fadeIn();
+    }
+
+    function updateDownloadLinksFromAssets(assets) {
+        var w64 = "";
+        var mac = "";
+
+        if (assets && assets.length > 0) {
+            for (var i = 0; i < assets.length; i++) {
+                var asset = assets[i];
+                if (asset && asset.name && asset.browser_download_url) {
+                    if (asset.name.includes("darwin")) {
+                        mac = asset.browser_download_url;
+                    }
+                    if (asset.name === "TweetenSetup.exe") {
+                        w64 = asset.browser_download_url;
+                    }
+                }
+            }
+        }
+
+        return { w64: w64, mac: mac };
+    }
+
+    function applyDownloadLinks(downloads) {
+        var hasError = false;
+
+        $("#download li a").each(function() {
+            var $this = $(this);
+            if ($this.attr("href") === "") {
+                var text = $this[0].textContent;
+
+                if (text.includes("macOS")) {
+                    if (downloads.mac) {
+                        $this.attr("href", downloads.mac);
+                    } else {
+                        hasError = true;
+                    }
+                }
+
+                if (text.includes("64-bit")) {
+                    if (downloads.w64) {
+                        $this.attr("href", downloads.w64);
+                    } else {
+                        hasError = true;
+                    }
+                }
+            }
+        });
+
+        return hasError;
+    }
+
+    function fetchFromAutoUpdater(callback) {
+        fetch('https://raw.githubusercontent.com/MehediH/Tweeten/master/auto_updater.json')
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(function(data) {
+                if (data && data.url) {
+                    callback({ mac: data.url, w64: "" });
+                } else {
+                    callback(null);
+                }
+            })
+            .catch(function(error) {
+                console.error('Failed to fetch auto_updater.json:', error);
+                callback(null);
+            });
+    }
+
     $.ajax({
         url: "https://api.github.com/repos/MehediH/Tweeten/releases/latest",
         dataType: "text",
+        timeout: 10000,
         success: function(data) {
-            var data = $.parseJSON(data);
-            var downloads = data["assets"]
-            var w64 = ""
-            var mac = ""
+            try {
+                var releaseData = $.parseJSON(data);
+                var downloads = updateDownloadLinksFromAssets(releaseData.assets);
+                
+                var hasError = applyDownloadLinks(downloads);
 
-            for(download in downloads){
-                if(downloads[download].name.includes("darwin")){
-                    mac = downloads[download].browser_download_url;
-                }
-
-                if(downloads[download].name == "TweetenSetup.exe"){
-                    w64 = downloads[download].browser_download_url;
-                }
-
-            }
-
-                        
-            $("#download li a").each(function() {
-                if($(this).attr("href") == ""){
-
-                    if($(this)[0].textContent.includes("macOS")){
-                        if (mac == ""){
-                            fetch('https://raw.githubusercontent.com/MehediH/Tweeten/master/auto_updater.json').then((response) => {
-                                return response.json();
-                            }).then((latestMac) => {
-                                $(this).attr("href", latestMac.url)
+                if (hasError && !downloads.mac) {
+                    fetchFromAutoUpdater(function(fallbackData) {
+                        if (fallbackData && fallbackData.mac) {
+                            $("#download li a").each(function() {
+                                var $this = $(this);
+                                if ($this.attr("href") === "" && $this[0].textContent.includes("macOS")) {
+                                    $this.attr("href", fallbackData.mac);
+                                }
                             });
-                        } else{
-                            $(this).attr("href", mac)
+                        } else {
+                            showDownloadError();
                         }
-                         
-                    }
-
-                    if($(this)[0].textContent.includes("64-bit")){
-                        $(this).attr("href", w64)
-                    }
+                    });
                 }
-            })
+            } catch (e) {
+                console.error('Failed to parse release data:', e);
+                fetchFromAutoUpdater(function(fallbackData) {
+                    if (fallbackData) {
+                        applyDownloadLinks(fallbackData);
+                    } else {
+                        showDownloadError();
+                    }
+                });
+            }
+        },
+        error: function(jqXHR, textStatus, errorThrown) {
+            console.error('Failed to fetch latest release:', textStatus, errorThrown);
+            fetchFromAutoUpdater(function(fallbackData) {
+                if (fallbackData) {
+                    applyDownloadLinks(fallbackData);
+                }
+                if (!fallbackData || !fallbackData.mac) {
+                    showDownloadError();
+                }
+            });
         }
      });
 
