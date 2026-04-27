@@ -15,6 +15,52 @@ $( document ).ready(function() {
         });
     });
 
+    function showLoading() {
+        $(".indicator").show();
+        $(".indicator").text("Loading...");
+    }
+
+    function hideLoading() {
+        $(".indicator").hide();
+    }
+
+    function showStatus(message, type) {
+        var $status = $(".status-message");
+        $status.show();
+        $status.html(message);
+        
+        if (type === 'error') {
+            $status.css({
+                'background-color': '#f8d7da',
+                'color': '#721c24',
+                'border': '1px solid #f5c6cb'
+            });
+        } else if (type === 'warning') {
+            $status.css({
+                'background-color': '#fff3cd',
+                'color': '#856404',
+                'border': '1px solid #ffeeba'
+            });
+        } else if (type === 'success') {
+            $status.css({
+                'background-color': '#d4edda',
+                'color': '#155724',
+                'border': '1px solid #c3e6cb'
+            });
+        } else {
+            $status.css({
+                'background-color': '#d1ecf1',
+                'color': '#0c5460',
+                'border': '1px solid #bee5eb'
+            });
+        }
+    }
+
+    function clearStatus() {
+        $(".status-message").hide();
+        $(".status-message").empty();
+    }
+
     function sanitizeVersion(version) {
         if (!version || typeof version !== 'string') {
             return null;
@@ -95,10 +141,8 @@ $( document ).ready(function() {
     }
 
     function showReleaseError(message) {
-        var errorHtml = '<div class="release-error" style="background-color: #f8d7da; color: #721c24; padding: 15px; border-radius: 4px; margin: 20px 0;">' +
-            '<p style="margin: 0;"><strong>' + (message || '加载失败。') + '</strong> 请稍后重试或访问 <a href="https://github.com/MehediH/Tweeten/releases" target="_blank" style="color: #721c24; text-decoration: underline;">GitHub Releases 页面</a> 查看。</p>' +
-            '</div>';
-        $(".timeline.releases").prepend(errorHtml);
+        var errorHtml = '<strong>' + (message || '加载失败。') + '</strong> 请稍后重试或访问 <a href="https://github.com/MehediH/Tweeten/releases" target="_blank" style="color: #721c24; text-decoration: underline;">GitHub Releases 页面</a> 查看。';
+        showStatus(errorHtml, 'error');
     }
 
     function parseUrlParams() {
@@ -118,11 +162,85 @@ $( document ).ready(function() {
         return params;
     }
 
-    var params = parseUrlParams();
-    var version = sanitizeVersion(params["v"]);
+    function clearReleasesList() {
+        $(".tweeten-release").empty();
+    }
 
-    if (version) {
-         $.ajax({
+    function renderSingleRelease(releaseData) {
+        var name = safeGet(releaseData, 'name', 'Unknown Release');
+        var tagName = safeGet(releaseData, 'tag_name', '');
+        var body = safeGet(releaseData, 'body', '');
+
+        $("header .donthide").text(name);
+        $("header p").text("Tweeten " + tagName + " changelog, and download links.");
+
+        var bodyHtml = '';
+        if (body) {
+            try {
+                var converter = new showdown.Converter();
+                bodyHtml = converter.makeHtml(body);
+            } catch (e) {
+                console.error('Failed to convert markdown:', e);
+                bodyHtml = '<p>' + body + '</p>';
+            }
+        }
+
+        $(".timeline.container").append(bodyHtml);
+
+        $(".timeline.container").append('<div class="download-release-alt download-release"><span>Download Now:</span><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Windows 7, 8, or 10 PC, today.">Windows (64-bit)</a><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Mac, today.">macOS</a></div>');
+
+        var assets = safeGet(releaseData, 'assets', []);
+        var downloads = extractDownloadLinks(assets);
+        applyDownloadLinks($(".timeline.container"), downloads);
+
+        hideLoading();
+    }
+
+    function renderReleasesList(releases) {
+        if (!releases || !Array.isArray(releases) || releases.length === 0) {
+            showStatus('No releases found, please check again later.', 'warning');
+            hideLoading();
+            return;
+        }
+
+        for (var i = 0; i < releases.length; i++) {
+            var release = releases[i];
+            
+            var tag = safeGet(release, 'tag_name', '');
+            var name = safeGet(release, 'name', 'Unknown Release');
+            var body = safeGet(release, 'body', '');
+            var publishedAt = safeGet(release, 'published_at', null);
+            var releaseDate = formatDate(publishedAt);
+
+            var bodyHtml = '';
+            if (body) {
+                try {
+                    var converter = new showdown.Converter();
+                    bodyHtml = converter.makeHtml(body);
+                } catch (e) {
+                    console.error('Failed to convert markdown for release:', tag, e);
+                    bodyHtml = '<p>' + body + '</p>';
+                }
+            }
+
+            $(".tweeten-release").append('<li><time class="tweeten_tmtime"><span>' + releaseDate + '</span> <span>' + tag + '</span></time><div class="tweeten_tmicon tweeten_tmicon-phone"></div><div class="tweeten_tmlabel"><h2>' + name + '</h2>' + bodyHtml + '<div class="download-release"><span>Download Now:</span><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Windows 7, 8, or 10 PC, today.">Windows (64-bit)</a><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Mac, today.">macOS</a></div></div></li>');
+
+            var assets = safeGet(release, 'assets', []);
+            var downloads = extractDownloadLinks(assets);
+
+            var $lastItem = $(".tweeten-release li").last();
+            applyDownloadLinks($lastItem, downloads);
+        }
+
+        hideLoading();
+    }
+
+    function loadSpecificVersion(version) {
+        showLoading();
+        clearStatus();
+        clearReleasesList();
+
+        $.ajax({
             url: "https://api.github.com/repos/MehediH/Tweeten/releases/tags/" + version,
             dataType: "text",
             timeout: 15000,
@@ -130,63 +248,44 @@ $( document ).ready(function() {
                 try {
                     var releaseData = $.parseJSON(data);
 
-                    if (releaseData && typeof releaseData === 'object') {
-                        var name = safeGet(releaseData, 'name', 'Unknown Release');
-                        var tagName = safeGet(releaseData, 'tag_name', version);
-                        var body = safeGet(releaseData, 'body', '');
-
-                        $("header .donthide").text(name);
-                        $("header p").text("Tweeten " + tagName + " changelog, and download links.");
-
-                        var bodyHtml = '';
-                        if (body) {
-                            try {
-                                var converter = new showdown.Converter();
-                                bodyHtml = converter.makeHtml(body);
-                            } catch (e) {
-                                console.error('Failed to convert markdown:', e);
-                                bodyHtml = '<p>' + body + '</p>';
-                            }
-                        }
-
-                        $(".timeline.container").append(bodyHtml);
-                        $(".indicator").remove();
-
-                        $(".timeline.container").append('<div class="download-release-alt download-release"><span>Download Now:</span><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Windows 7, 8, or 10 PC, today.">Windows (64-bit)</a><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Mac, today.">macOS</a></div>');
-
-                        var assets = safeGet(releaseData, 'assets', []);
-                        var downloads = extractDownloadLinks(assets);
-                        applyDownloadLinks($(".timeline.container"), downloads);
+                    if (releaseData && typeof releaseData === 'object' && !releaseData.message) {
+                        renderSingleRelease(releaseData);
                     } else {
-                        allReleases();
+                        var fallbackMsg = 'The version <strong>' + version + '</strong> was not found. Showing all releases instead.';
+                        showStatus(fallbackMsg, 'warning');
+                        loadAllReleases(true);
                     }
                 } catch (e) {
                     console.error('Failed to process release data:', e);
-                    $(".indicator").text("加载版本信息失败，正在显示所有版本...");
-                    allReleases();
+                    var fallbackMsg = 'Failed to load version <strong>' + version + '</strong>. Showing all releases instead.';
+                    showStatus(fallbackMsg, 'warning');
+                    loadAllReleases(true);
                 }
             },
             error: function(jqXHR, textStatus, errorThrown) {
                 console.error('Failed to fetch release:', textStatus, errorThrown);
+                
+                var fallbackMsg;
                 if (jqXHR.status == 404) {
-                    $(".indicator").text("We couldn't find the details for version " + version + ". Here are the latest releases:");
+                    fallbackMsg = 'The version <strong>' + version + '</strong> was not found. Showing all releases instead.';
+                } else if (textStatus === 'timeout') {
+                    fallbackMsg = 'Request timed out while loading version <strong>' + version + '</strong>. Showing all releases instead.';
                 } else {
-                    $(".indicator").text("加载版本信息失败，正在显示所有版本...");
+                    fallbackMsg = 'Failed to load version <strong>' + version + '</strong>. Showing all releases instead.';
                 }
-                allReleases();
+                
+                showStatus(fallbackMsg, 'warning');
+                loadAllReleases(true);
             }
         });
-    } else {
-        allReleases();
-        $(".indicator").fadeOut();  
     }
 
-    function allReleases() {
-        Date.prototype.formatMMDDYYYY = function() {
-            return (this.getMonth() + 1) + 
-            "/" + this.getDate() +
-            "/" + this.getFullYear();
-        };
+    function loadAllReleases(isFallback) {
+        if (!isFallback) {
+            showLoading();
+            clearStatus();
+        }
+        clearReleasesList();
 
         $.ajax({
             url: "https://api.github.com/repos/MehediH/Tweeten/releases",
@@ -197,50 +296,37 @@ $( document ).ready(function() {
                     var releases = $.parseJSON(data);
 
                     if (releases && Array.isArray(releases) && releases.length > 0) {
-                        $(".indicator").remove();
-
-                        for (var i = 0; i < releases.length; i++) {
-                            var release = releases[i];
-                            
-                            var tag = safeGet(release, 'tag_name', '');
-                            var name = safeGet(release, 'name', 'Unknown Release');
-                            var body = safeGet(release, 'body', '');
-                            var publishedAt = safeGet(release, 'published_at', null);
-                            var releaseDate = formatDate(publishedAt);
-
-                            var bodyHtml = '';
-                            if (body) {
-                                try {
-                                    var converter = new showdown.Converter();
-                                    bodyHtml = converter.makeHtml(body);
-                                } catch (e) {
-                                    console.error('Failed to convert markdown for release:', tag, e);
-                                    bodyHtml = '<p>' + body + '</p>';
-                                }
-                            }
-
-                            $(".tweeten-release").append('<li><time class="tweeten_tmtime"><span>' + releaseDate + '</span> <span>' + tag + '</span></time><div class="tweeten_tmicon tweeten_tmicon-phone"></div><div class="tweeten_tmlabel"><h2>' + name + '</h2>' + bodyHtml + '<div class="download-release"><span>Download Now:</span><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Windows 7, 8, or 10 PC, today.">Windows (64-bit)</a><a href="" class="dl-link" target="_blank" title="Download Tweeten for your Mac, today.">macOS</a></div></div></li>');
-
-                            var assets = safeGet(release, 'assets', []);
-                            var downloads = extractDownloadLinks(assets);
-
-                            var $lastItem = $(".tweeten-release li").last();
-                            applyDownloadLinks($lastItem, downloads);
-                        }
+                        renderReleasesList(releases);
                     } else {
-                        $(".indicator").text("No releases found, please check again later.");
+                        if (!isFallback) {
+                            showStatus('No releases found, please check again later.', 'warning');
+                        }
+                        hideLoading();
                     }
                 } catch (e) {
                     console.error('Failed to process releases:', e);
-                    $(".indicator").text("加载版本列表失败，请稍后重试。");
-                    showReleaseError('加载版本列表失败');
+                    if (!isFallback) {
+                        showReleaseError('加载版本列表失败');
+                    }
+                    hideLoading();
                 }
             },
             error: function(jqXHR, textStatus, errorThrown) {
                 console.error('Failed to fetch releases:', textStatus, errorThrown);
-                $(".indicator").text("加载版本列表失败，请稍后重试。");
-                showReleaseError('无法连接到 GitHub API');
+                if (!isFallback) {
+                    showReleaseError('无法连接到 GitHub API');
+                }
+                hideLoading();
             }
         });
+    }
+
+    var params = parseUrlParams();
+    var version = sanitizeVersion(params["v"]);
+
+    if (version) {
+        loadSpecificVersion(version);
+    } else {
+        loadAllReleases(false);
     }
 });
