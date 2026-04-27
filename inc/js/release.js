@@ -162,8 +162,11 @@ $( document ).ready(function() {
         return params;
     }
 
-    function clearReleasesList() {
+    function clearAllContent() {
         $(".tweeten-release").empty();
+        $(".timeline.container").children().not(".indicator").not(".status-message").not(".tweeten-release").remove();
+        $("header .donthide").text("Tweeten Updates");
+        $("header p").text("All the latest Tweeten updates, changelogs, and download links.");
     }
 
     function renderSingleRelease(releaseData) {
@@ -193,6 +196,7 @@ $( document ).ready(function() {
         var downloads = extractDownloadLinks(assets);
         applyDownloadLinks($(".timeline.container"), downloads);
 
+        clearStatus();
         hideLoading();
     }
 
@@ -238,7 +242,7 @@ $( document ).ready(function() {
     function loadSpecificVersion(version) {
         showLoading();
         clearStatus();
-        clearReleasesList();
+        clearAllContent();
 
         $.ajax({
             url: "https://api.github.com/repos/MehediH/Tweeten/releases/tags/" + version,
@@ -284,8 +288,10 @@ $( document ).ready(function() {
         if (!isFallback) {
             showLoading();
             clearStatus();
+            clearAllContent();
+        } else {
+            clearAllContent();
         }
-        clearReleasesList();
 
         $.ajax({
             url: "https://api.github.com/repos/MehediH/Tweeten/releases",
